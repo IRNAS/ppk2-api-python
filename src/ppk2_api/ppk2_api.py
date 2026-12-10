@@ -398,33 +398,26 @@ class PPK2_API():
         """
 
         sample_size = 4  # one analog value is 4 bytes in size
-        offset = self.remainder["len"]
         samples = []
         raw_digital_output = []
 
-        first_reading = (
-            self.remainder["sequence"] + buf[0:sample_size-offset])[:4]
-        adc_val = self._digital_to_analog(first_reading)
-        measurement, bits = self._handle_raw_data(adc_val)
-        if measurement is not None:
-            samples.append(measurement)
-        if bits is not None:
-            raw_digital_output.append(bits)
+        # Prepend the bytes left over from the previous call and only decode
+        # complete 4-byte samples. The rest is kept for the next call, so
+        # buffers may be split at any byte position (including chunks shorter
+        # than one sample, or empty chunks).
+        data = self.remainder["sequence"] + buf
+        usable = len(data) - (len(data) % sample_size)
 
-        offset = sample_size - offset
-
-        while offset <= len(buf) - sample_size:
-            next_val = buf[offset:offset + sample_size]
-            offset += sample_size
-            adc_val = self._digital_to_analog(next_val)
+        for offset in range(0, usable, sample_size):
+            adc_val = self._digital_to_analog(data[offset:offset + sample_size])
             measurement, bits = self._handle_raw_data(adc_val)
             if measurement is not None:
                 samples.append(measurement)
             if bits is not None:
                 raw_digital_output.append(bits)
 
-        self.remainder["sequence"] = buf[offset:len(buf)]
-        self.remainder["len"] = len(buf)-offset
+        self.remainder["sequence"] = data[usable:]
+        self.remainder["len"] = len(data) - usable
 
         # return list of samples and raw digital outputs
         # handle those lists in PPK2 API wrapper
